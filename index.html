@@ -344,6 +344,11 @@ document.getElementById('orderForm').addEventListener('submit',async e=>{
  }
 });
 setLang('uk');
+ document.querySelectorAll('.lang-btn').forEach(button=>{
+ button.addEventListener('click',()=>{
+  setLang(button.dataset.lang);
+ });
+});
 (async()=>{
  const params=new URLSearchParams(window.location.search);
  if(params.get('payment')!=='return') return;
