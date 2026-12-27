@@ -1,0 +1,8 @@
+{
+  "name": "matrix-2027-by-han",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@netlify/blobs": "^8.2.0"
+  }
+}
