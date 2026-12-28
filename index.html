@@ -60,12 +60,12 @@ h1 em{color:#e7c77b}
 .date-picker{position:relative}
 .date-picker>input[type="text"]{width:100%;padding:13px 14px;border:1px solid rgba(231,199,123,.35);border-radius:10px;background:#100d20;color:#fff8eb;font:15px Arial,sans-serif;cursor:pointer}
 .date-picker>input[type="text"]::placeholder{color:#9588a5}
-.date-picker-panel{position:absolute;z-index:50;top:calc(100% + 8px);left:0;width:min(320px,calc(100vw - 70px));padding:14px;border:1px solid rgba(231,199,123,.55);border-radius:14px;background:#211832;box-shadow:0 16px 40px rgba(0,0,0,.45);color:#fff8eb}
-.date-picker-head{display:grid;grid-template-columns:32px minmax(0,1fr) minmax(0,1fr) 32px;align-items:center;gap:6px;margin-bottom:12px}
+.date-picker-panel{position:absolute;z-index:50;top:calc(100% + 8px);left:0;width:min(380px,calc(100vw - 32px));box-sizing:border-box;padding:14px;border:1px solid rgba(231,199,123,.55);border-radius:14px;background:#211832;box-shadow:0 16px 40px rgba(0,0,0,.45);color:#fff8eb}
+.date-picker-head{display:grid;grid-template-columns:34px minmax(0,1.45fr) minmax(88px,.85fr) 34px;align-items:center;gap:8px;margin-bottom:12px}
 .date-picker-head strong{display:none}
-.date-picker-select{min-width:0;width:100%;height:36px;padding:0 7px;border:1px solid rgba(231,199,123,.35);border-radius:8px;background:#2b203b;color:#f3dda5;font:13px Arial,sans-serif}
-.date-picker-select.year{font-variant-numeric:tabular-nums}
-.date-picker-nav{width:32px;height:36px;border:1px solid rgba(231,199,123,.35);border-radius:8px;background:rgba(231,199,123,.08);color:#f3dda5;font-size:19px;cursor:pointer}
+.date-picker-select{display:block;min-width:0;width:100%;height:40px;padding:0 8px;border:1px solid rgba(231,199,123,.5);border-radius:8px;background:#2b203b;color:#f3dda5;font:14px Arial,sans-serif;box-sizing:border-box}
+.date-picker-select.year{font-variant-numeric:tabular-nums;text-align:center}
+.date-picker-nav{width:34px;height:40px;border:1px solid rgba(231,199,123,.35);border-radius:8px;background:rgba(231,199,123,.08);color:#f3dda5;font-size:19px;cursor:pointer}
 .date-picker-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}
 .date-picker-weekday{padding:5px 0;color:#c9b995;font-size:11px}
 .date-picker-day{min-height:34px;border:0;border-radius:8px;background:transparent;color:#fff8eb;font:13px Arial,sans-serif;cursor:pointer}
