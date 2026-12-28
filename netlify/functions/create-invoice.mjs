@@ -1,6 +1,6 @@
 
 import { randomUUID } from 'node:crypto';
-import { getStore } from '@netlify/blobs';
+import { connectLambda, getStore } from '@netlify/blobs';
 
 const PRODUCTS = {
   forecast_basic: {
@@ -54,31 +54,18 @@ export const handler = async (event) => {
   }
 
   const token = process.env.MONOBANK_TOKEN;
+
   const siteUrl = (
     process.env.URL ||
     process.env.SITE_URL ||
     'https://matrix2027.com.ua'
   ).replace(/\/$/, '');
 
-  const siteID = process.env.SITE_ID;
-  const netlifyToken = process.env.NETLIFY_API_TOKEN;
-
   if (!token) {
     console.error('[MATRIX PAYMENT] Missing MONOBANK_TOKEN');
+
     return json(500, {
       error: 'Payment is not configured.'
-    });
-  }
-
-  if (!siteID || !netlifyToken) {
-    console.error('[MATRIX PAYMENT] Missing Blobs configuration', {
-      hasSiteID: Boolean(siteID),
-      hasNetlifyToken: Boolean(netlifyToken)
-    });
-
-    return json(500, {
-      error: 'Order storage is not configured.',
-      stage: 'blobs_configuration'
     });
   }
 
@@ -169,12 +156,11 @@ export const handler = async (event) => {
 
   let store;
 
-  // STEP 1: Connect to Netlify Blobs and save the order.
+  // STEP 1: Initialize Netlify Blobs for Lambda-compatible Functions.
   try {
-    store = getStore('matrix2027-orders', {
-      siteID,
-      token: netlifyToken
-    });
+    connectLambda(event);
+
+    store = getStore('matrix2027-orders');
 
     await store.setJSON(reference, order);
 
