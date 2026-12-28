@@ -61,9 +61,11 @@ h1 em{color:#e7c77b}
 .date-picker>input[type="text"]{width:100%;padding:13px 14px;border:1px solid rgba(231,199,123,.35);border-radius:10px;background:#100d20;color:#fff8eb;font:15px Arial,sans-serif;cursor:pointer}
 .date-picker>input[type="text"]::placeholder{color:#9588a5}
 .date-picker-panel{position:absolute;z-index:50;top:calc(100% + 8px);left:0;width:min(320px,calc(100vw - 70px));padding:14px;border:1px solid rgba(231,199,123,.55);border-radius:14px;background:#211832;box-shadow:0 16px 40px rgba(0,0,0,.45);color:#fff8eb}
-.date-picker-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
-.date-picker-head strong{font:16px Georgia,serif;color:#f3dda5;text-transform:capitalize}
-.date-picker-nav{width:32px;height:32px;border:1px solid rgba(231,199,123,.35);border-radius:8px;background:rgba(231,199,123,.08);color:#f3dda5;font-size:19px;cursor:pointer}
+.date-picker-head{display:grid;grid-template-columns:32px minmax(0,1fr) minmax(0,1fr) 32px;align-items:center;gap:6px;margin-bottom:12px}
+.date-picker-head strong{display:none}
+.date-picker-select{min-width:0;width:100%;height:36px;padding:0 7px;border:1px solid rgba(231,199,123,.35);border-radius:8px;background:#2b203b;color:#f3dda5;font:13px Arial,sans-serif}
+.date-picker-select.year{font-variant-numeric:tabular-nums}
+.date-picker-nav{width:32px;height:36px;border:1px solid rgba(231,199,123,.35);border-radius:8px;background:rgba(231,199,123,.08);color:#f3dda5;font-size:19px;cursor:pointer}
 .date-picker-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}
 .date-picker-weekday{padding:5px 0;color:#c9b995;font-size:11px}
 .date-picker-day{min-height:34px;border:0;border-radius:8px;background:transparent;color:#fff8eb;font:13px Arial,sans-serif;cursor:pointer}
@@ -323,7 +325,14 @@ function renderDatePicker(panel){
  const first=new Date(year,month,1);const offset=(first.getDay()+6)%7;const days=new Date(year,month+1,0).getDate();
  const selected=state.value?new Date(state.value+'T00:00:00'):null;
  const today=new Date();
- let html='<div class="date-picker-head"><button type="button" class="date-picker-nav" data-month-step="-1" aria-label="Previous month">‹</button><strong>'+monthNames[lang][month]+' '+year+'</strong><button type="button" class="date-picker-nav" data-month-step="1" aria-label="Next month">›</button></div><div class="date-picker-grid">';
+ const monthLabel=lang==='uk'?'Місяць':'Месяц';
+ const yearLabel=lang==='uk'?'Рік':'Год';
+ let html='<div class="date-picker-head"><button type="button" class="date-picker-nav" data-month-step="-1" aria-label="'+(lang==='uk'?'Попередній місяць':'Предыдущий месяц')+'">‹</button>';
+ html+='<select class="date-picker-select" data-calendar-month aria-label="'+monthLabel+'">';
+ monthNames[lang].forEach((name,index)=>{html+='<option value="'+index+'"'+(index===month?' selected':'')+'>'+name.charAt(0).toLocaleUpperCase(lang==='uk'?'uk-UA':'ru-RU')+name.slice(1)+'</option>';});
+ html+='</select><select class="date-picker-select year" data-calendar-year aria-label="'+yearLabel+'">';
+ for(let y=1900;y<=2100;y++)html+='<option value="'+y+'"'+(y===year?' selected':'')+'>'+y+'</option>';
+ html+='</select><button type="button" class="date-picker-nav" data-month-step="1" aria-label="'+(lang==='uk'?'Наступний місяць':'Следующий месяц')+'">›</button></div><div class="date-picker-grid">';
  weekNames[lang].forEach(day=>html+='<span class="date-picker-weekday">'+day+'</span>');
  for(let i=0;i<offset;i++)html+='<span></span>';
  for(let day=1;day<=days;day++){
@@ -342,6 +351,13 @@ function openDatePicker(input){
  renderDatePicker(panel);panel.hidden=false;input.setAttribute('aria-expanded','true');
 }
 datePickerIds.forEach(id=>{const input=$(id);if(!input)return;input.addEventListener('click',()=>openDatePicker(input));input.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openDatePicker(input);}});});
+document.addEventListener('change',e=>{
+ const panel=e.target.closest('.date-picker-panel');if(!panel)return;
+ const state=datePickerState.get(panel);if(!state)return;
+ if(e.target.matches('[data-calendar-month]'))state.month=Number(e.target.value);
+ if(e.target.matches('[data-calendar-year]'))state.year=Number(e.target.value);
+ renderDatePicker(panel);
+});
 document.addEventListener('click',e=>{
  const panel=e.target.closest('.date-picker-panel');
  if(panel){const state=datePickerState.get(panel);if(!state)return;
