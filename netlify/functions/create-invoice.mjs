@@ -2,11 +2,26 @@ import { randomUUID } from 'node:crypto';
 import { getStore } from '@netlify/blobs';
 
 const PRODUCTS = {
-  forecast_basic: { amount: 19900, title: 'Загальний прогноз на 2027 рік' },
-  forecast_monthly: { amount: 39900, title: 'Загальний прогноз + помісячний прогноз на 2027 рік' },
-  matrix_full: { amount: 59900, title: 'Повний розбір матриці + прогноз + помісячний навігатор' },
-  compatibility: { amount: 49900, title: 'Матриця сумісності партнерів' },
-  daily_personal: { amount: 3900, title: 'Персональна порада дня за датою народження' }
+  forecast_basic: {
+    amount: 19900,
+    title: 'Загальний прогноз на 2027 рік'
+  },
+  forecast_monthly: {
+    amount: 39900,
+    title: 'Загальний прогноз + помісячний прогноз на 2027 рік'
+  },
+  matrix_full: {
+    amount: 59900,
+    title: 'Повний розбір матриці + прогноз + помісячний навігатор'
+  },
+  compatibility: {
+    amount: 49900,
+    title: 'Матриця сумісності партнерів'
+  },
+  daily_personal: {
+    amount: 3900,
+    title: 'Персональна порада дня за датою народження'
+  }
 };
 
 const json = (statusCode, body) => ({
@@ -18,35 +33,37 @@ const json = (statusCode, body) => ({
   body: JSON.stringify(body)
 });
 
-const clean = (v, max = 120) => String(v ?? '').trim().slice(0, max);
-
-const logError = (stage, error) => {
-  console.error('[MATRIX PAYMENT]', {
-    stage,
-    name: error?.name || 'Error',
-    message: clean(error?.message || 'Unknown error', 500)
-  });
-};
+const clean = (v, max = 120) =>
+  String(v ?? '').trim().slice(0, max);
 
 export const handler = async (event) => {
   if (event.httpMethod !== 'POST') {
-    return json(405, { error: 'Method not allowed.' });
+    return json(405, { error: 'Method not allowed' });
   }
 
   const token = process.env.MONOBANK_TOKEN;
-  const siteUrl = (
+  const netlifyToken = process.env.NETLIFY_API_TOKEN;
+  const siteID = process.env.SITE_ID;
+  const siteUrl =
     process.env.URL ||
     process.env.SITE_URL ||
-    'https://matrix2027.com.ua'
-  ).replace(/\/$/, '');
+    'https://matrix2027.com.ua';
 
   if (!token) {
-    console.error('[MATRIX PAYMENT]', {
-      stage: 'configuration',
-      message: 'MONOBANK_TOKEN is missing'
-    });
+    console.error('[MATRIX PAYMENT] Missing MONOBANK_TOKEN');
     return json(500, {
       error: 'Payment is not configured.'
+    });
+  }
+
+  if (!netlifyToken || !siteID) {
+    console.error('[MATRIX PAYMENT] Missing Blobs configuration', {
+      hasNetlifyToken: Boolean(netlifyToken),
+      hasSiteID: Boolean(siteID)
+    });
+
+    return json(500, {
+      error: 'Order storage is not configured.'
     });
   }
 
@@ -150,23 +167,40 @@ export const handler = async (event) => {
 
   let store;
 
-  // Stage 1: initialize order storage
+  // STEP 1: Connect to Netlify Blobs
   try {
-    store = getStore('matrix2027-orders');
+    store = getStore('matrix2027-orders', {
+      siteID,
+      token: netlifyToken
+    });
+  } catch (error) {
+    console.error('[MATRIX PAYMENT] Blobs connection error', {
+      name: error?.name,
+      message: error?.message
+    });
+
+    return json(500, {
+      error: 'Could not connect to order storage.'
+    });
+  }
+
+  // STEP 2: Save the order
+  try {
     await store.setJSON(reference, order);
   } catch (error) {
-    logError('order_storage', error);
+    console.error('[MATRIX PAYMENT] Order storage error', {
+      name: error?.name,
+      message: error?.message
+    });
+
     return json(500, {
       error: 'Could not save the order. Please try again later.'
     });
   }
 
-  // Stage 2: request invoice from Monobank
-  let response;
-  let data;
-
+  // STEP 3: Create Monobank invoice
   try {
-    response = await fetch(
+    const response = await fetch(
       'https://api.monobank.ua/api/merchant/invoice/create',
       {
         method: 'POST',
@@ -183,83 +217,72 @@ export const handler = async (event) => {
             comment: `Order ${reference}`,
             customerEmails: [email]
           },
-          redirectUrl: `${siteUrl}/?payment=return&reference=${encodeURIComponent(reference)}`,
-          webHookUrl: `${siteUrl}/.netlify/functions/monobank-webhook`,
+          redirectUrl:
+            `${siteUrl}/?payment=return&reference=${encodeURIComponent(reference)}`,
+          webHookUrl:
+            `${siteUrl}/.netlify/functions/monobank-webhook`,
           validity: 3600
         })
       }
     );
 
-    data = await response.json().catch(() => ({}));
-  } catch (error) {
-    logError('monobank_network', error);
+    const data = await response.json().catch(() => ({}));
 
+    if (!response.ok || !data.pageUrl || !data.invoiceId) {
+      console.error('[MATRIX PAYMENT] Monobank API error', {
+        status: response.status,
+        errCode: data.errCode,
+        errText: data.errText
+      });
+
+      try {
+        await store.setJSON(reference, {
+          ...order,
+          status: 'invoice_error',
+          providerError: data.errText || `HTTP ${response.status}`
+        });
+      } catch (storageError) {
+        console.error('[MATRIX PAYMENT] Could not save invoice error', {
+          name: storageError?.name,
+          message: storageError?.message
+        });
+      }
+
+      return json(502, {
+        error: 'Monobank could not create the payment invoice. Please try again.'
+      });
+    }
+
+    // STEP 4: Save invoice ID
     try {
       await store.setJSON(reference, {
         ...order,
-        status: 'invoice_error',
-        providerError: 'Network request failed'
+        invoiceId: data.invoiceId
       });
     } catch (storageError) {
-      logError('save_network_error', storageError);
-    }
-
-    return json(502, {
-      error: 'Could not connect to Monobank. Please try again.'
-    });
-  }
-
-  if (!response.ok || !data.pageUrl || !data.invoiceId) {
-    console.error('[MATRIX PAYMENT]', {
-      stage: 'monobank_response',
-      httpStatus: response.status,
-      errCode: clean(data.errCode, 100),
-      errText: clean(data.errText, 300),
-      hasPageUrl: Boolean(data.pageUrl),
-      hasInvoiceId: Boolean(data.invoiceId)
-    });
-
-    try {
-      await store.setJSON(reference, {
-        ...order,
-        status: 'invoice_error',
-        providerError: clean(
-          data.errText || `HTTP ${response.status}`,
-          300
-        )
+      console.error('[MATRIX PAYMENT] Could not save invoice ID', {
+        name: storageError?.name,
+        message: storageError?.message
       });
-    } catch (error) {
-      logError('save_invoice_error', error);
+
+      return json(500, {
+        error: 'Payment was created, but the order could not be updated. Contact support.'
+      });
     }
 
-    return json(502, {
-      error: 'Monobank could not create the payment invoice. Please try again.'
-    });
-  }
-
-  // Stage 3: save invoice ID
-  try {
-    await store.setJSON(reference, {
-      ...order,
-      invoiceId: data.invoiceId
-    });
-  } catch (error) {
-    logError('save_invoice_id', error);
-
-    return json(500, {
-      error: 'The invoice was created, but the order could not be updated. Please contact support with your order reference.',
+    return json(200, {
+      pageUrl: data.pageUrl,
       reference
     });
+
+  } catch (error) {
+    console.error('[MATRIX PAYMENT] Invoice request failed', {
+      name: error?.name,
+      message: error?.message
+    });
+
+    return json(500, {
+      error: 'Could not create the payment. Please try again later.'
+    });
   }
-
-  console.log('[MATRIX PAYMENT]', {
-    stage: 'success',
-    reference,
-    productId: input.productId
-  });
-
-  return json(200, {
-    pageUrl: data.pageUrl,
-    reference
-  });
 };
