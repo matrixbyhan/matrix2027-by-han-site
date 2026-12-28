@@ -1,4 +1,3 @@
-
 import { randomUUID } from 'node:crypto';
 import { getStore } from '@netlify/blobs';
 
