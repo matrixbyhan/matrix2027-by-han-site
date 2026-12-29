@@ -15,15 +15,26 @@ const SERIF_ITALIC_PATH = path.join(ASSETS, 'DejaVuSerif-Italic.ttf');
 
 const PAGE_W = 595.276;
 const PAGE_H = 841.89;
+
 const BG = rgb(243 / 255, 239 / 255, 250 / 255);
 const GOLD = rgb(185 / 255, 149 / 255, 80 / 255);
 const INK = rgb(35 / 255, 30 / 255, 43 / 255);
 const PURPLE = rgb(105 / 255, 83 / 255, 133 / 255);
+const MUTED = rgb(120 / 255, 108 / 255, 135 / 255);
 
+// Области старого текста, который заменяется новым.
 const MASKS = [
-  [49, 164, 250, 185], [49, 187, 240, 205], [49, 260, 260, 290],
-  [68, 289, 530, 337], [49, 344, 545, 488], [49, 494, 545, 566],
-  [49, 572, 390, 596], [49, 598, 545, 670], [68, 690, 530, 738]
+  [49, 100, 270, 160], // Заголовок
+  [49, 164, 250, 185], // Имя и дата рождения
+  [49, 187, 240, 205], // Дата послания
+  [49, 260, 260, 290], // Название энергии
+  [68, 289, 530, 337], // Цитата
+  [49, 344, 545, 488], // Основной текст
+  [49, 494, 545, 566], // Продолжение текста
+  [49, 572, 390, 596], // Заголовок рекомендации
+  [49, 598, 545, 670], // Рекомендация
+  [68, 690, 530, 738], // Аффирмация
+  [155, 782, 440, 804] // Нижняя подпись
 ];
 
 function topRect(page, x1, top1, x2, top2) {
@@ -72,11 +83,24 @@ function drawTopText(page, text, x, topBaseline, font, size, color) {
   });
 }
 
-function drawWrapped(page, text, x, topBaseline, maxWidth, font, size, color, leading, maxLines) {
+function drawWrapped(
+  page,
+  text,
+  x,
+  topBaseline,
+  maxWidth,
+  font,
+  size,
+  color,
+  leading,
+  maxLines
+) {
   const lines = wrapText(text, font, size, maxWidth);
 
   if (maxLines && lines.length > maxLines) {
-    throw new Error(`Text exceeds its allocated area (${lines.length} lines; maximum ${maxLines}).`);
+    throw new Error(
+      `Text exceeds its allocated area (${lines.length} lines; maximum ${maxLines}).`
+    );
   }
 
   lines.forEach((line, i) => {
@@ -90,7 +114,7 @@ function drawCentered(page, text, topBaseline, font, size, color, maxWidth) {
   const lines = wrapText(text, font, size, maxWidth);
 
   if (lines.length > 2) {
-    throw new Error('Quote or affirmation is too long for the approved layout.');
+    throw new Error('Centered text is too long for the approved layout.');
   }
 
   lines.forEach((line, i) => {
@@ -116,14 +140,12 @@ function requiredString(value, field, max = 500) {
   return result;
 }
 
-/**
- * Creates the approved single-page package №05 PDF.
- * Content must already be selected from the BY HAN editorial library.
- */
 export async function generateDailyPdf(order, message) {
   if (!order || order.productId !== 'daily_personal') {
     throw new Error('Only package №05 is supported.');
   }
+
+  const language = order.language === 'uk' ? 'uk' : 'ru';
 
   const name = requiredString(order.name, 'customer name', 80);
   const birth = requiredString(order.birth, 'date of birth', 10);
@@ -139,7 +161,12 @@ export async function generateDailyPdf(order, message) {
     throw new Error('Exactly two interpretation paragraphs are required.');
   }
 
-  const guideTitle = requiredString(message.guideTitle, 'recommendation heading', 80);
+  const guideTitle = requiredString(
+    message.guideTitle,
+    'recommendation heading',
+    80
+  );
+
   const guide = requiredString(message.recommendation, 'recommendation', 500);
   const affirmation = requiredString(message.affirmation, 'affirmation', 220);
 
@@ -158,12 +185,7 @@ export async function generateDailyPdf(order, message) {
     fs.readFile(SERIF_ITALIC_PATH)
   ]);
 
-  const [
-    regular,
-    bold,
-    serifBold,
-    serifItalic
-  ] = await Promise.all([
+  const [regular, bold, serifBold, serifItalic] = await Promise.all([
     pdf.embedFont(regularBytes, { subset: true }),
     pdf.embedFont(boldBytes, { subset: true }),
     pdf.embedFont(serifBoldBytes, { subset: true }),
@@ -177,13 +199,23 @@ export async function generateDailyPdf(order, message) {
     Math.abs(width - PAGE_W) > 1 ||
     Math.abs(height - PAGE_H) > 1
   ) {
-    throw new Error('The approved template page size has changed; refusing to draw with stale coordinates.');
+    throw new Error('The approved template page size has changed.');
   }
 
+  // Закрываем старые надписи, не затрагивая фотографию и декор.
   for (const rect of MASKS) {
     topRect(page, ...rect);
   }
 
+  // Заголовок на языке заказа.
+  const heading = language === 'uk'
+    ? ['ПОСЛАННЯ', 'ДНЯ']
+    : ['ПОСЛАНИЕ', 'ДНЯ'];
+
+  drawTopText(page, heading[0], 51.4, 127, serifBold, 27, INK);
+  drawTopText(page, heading[1], 51.4, 155, serifBold, 27, INK);
+
+  // Данные клиента.
   drawTopText(
     page,
     `${name} · ${birth}`,
@@ -201,18 +233,11 @@ export async function generateDailyPdf(order, message) {
     202,
     regular,
     11.5,
-    rgb(120 / 255, 108 / 255, 135 / 255)
+    MUTED
   );
 
-  drawTopText(
-    page,
-    energy,
-    51.4,
-    286.4,
-    serifBold,
-    21,
-    INK
-  );
+  // Энергия и авторская цитата.
+  drawTopText(page, energy, 51.4, 286.4, serifBold, 21, INK);
 
   drawCentered(
     page,
@@ -224,6 +249,7 @@ export async function generateDailyPdf(order, message) {
     470
   );
 
+  // Два абзаца толкования.
   let bodyTop = 364;
 
   for (const paragraph of paragraphs) {
@@ -244,18 +270,10 @@ export async function generateDailyPdf(order, message) {
   }
 
   if (bodyTop > 570) {
-    throw new Error('Interpretation overlaps the recommendation section. Shorten the text.');
+    throw new Error('Interpretation overlaps the recommendation section.');
   }
 
-  drawTopText(
-    page,
-    guideTitle,
-    51.4,
-    592,
-    bold,
-    14,
-    PURPLE
-  );
+  drawTopText(page, guideTitle, 51.4, 592, bold, 14, PURPLE);
 
   const guideEnd = drawWrapped(
     page,
@@ -271,7 +289,7 @@ export async function generateDailyPdf(order, message) {
   );
 
   if (guideEnd > 678) {
-    throw new Error('Recommendation overlaps the affirmation area. Shorten the text.');
+    throw new Error('Recommendation overlaps the affirmation area.');
   }
 
   drawCentered(
@@ -284,6 +302,22 @@ export async function generateDailyPdf(order, message) {
     470
   );
 
+  // Нижняя подпись BY HAN на языке заказа.
+  const deckSignature = language === 'uk'
+    ? 'MATRIX 2027 by HAN · BY HAN · КОЛОДА НОВОЇ ЕРИ'
+    : 'MATRIX 2027 by HAN · BY HAN · КОЛОДА НОВОЙ ЭРЫ';
+
+  drawCentered(
+    page,
+    deckSignature,
+    798,
+    regular,
+    8.2,
+    MUTED,
+    470
+  );
+
+  // Без object streams для лучшей совместимости с Preview на Mac.
   return Buffer.from(await pdf.save({
     useObjectStreams: false
   }));
