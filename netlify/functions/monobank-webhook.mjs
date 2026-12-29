@@ -9,6 +9,10 @@ import {
   getStore
 } from '@netlify/blobs';
 
+import {
+  fulfillDailyOrder
+} from './daily-fulfillment.mjs';
+
 let cachedPublicKey = null;
 
 const reply = (statusCode, body = 'OK') => ({
@@ -82,7 +86,6 @@ async function verifyMonoSignature(token, rawBody, signature) {
     Buffer.from(signature, 'base64')
   );
 
-  // If Monobank has rotated its key, refresh it once.
   if (!valid) {
     publicKey = await getMonoPublicKey(token, true);
 
@@ -121,7 +124,7 @@ export const handler = async (event) => {
       return reply(400, 'Missing signature');
     }
 
-    // STEP 1: Verify Monobank signature.
+    // 1. Verify Monobank signature.
     const valid = await verifyMonoSignature(
       token,
       rawBody,
@@ -133,7 +136,7 @@ export const handler = async (event) => {
       return reply(403, 'Invalid signature');
     }
 
-    // STEP 2: Parse the verified notification.
+    // 2. Parse verified notification.
     let paymentEvent;
 
     try {
@@ -150,7 +153,7 @@ export const handler = async (event) => {
       return reply(400, 'Invalid payment event');
     }
 
-    // STEP 3: Initialize Netlify Blobs.
+    // 3. Initialize Netlify Blobs.
     connectLambda(event);
 
     const store = getStore('matrix2027-orders');
@@ -169,7 +172,7 @@ export const handler = async (event) => {
       return reply(404, 'Order not found');
     }
 
-    // STEP 4: Verify invoice and payment details.
+    // 4. Verify invoice and payment details.
     if (order.invoiceId !== paymentEvent.invoiceId) {
       console.error('[MATRIX WEBHOOK] Invoice ID mismatch');
       return reply(400, 'Invoice mismatch');
@@ -180,7 +183,6 @@ export const handler = async (event) => {
       paymentEvent.amount !== order.amount
     ) {
       console.error('[MATRIX WEBHOOK] Payment amount mismatch');
-
       return reply(400, 'Payment amount mismatch');
     }
 
@@ -202,7 +204,7 @@ export const handler = async (event) => {
       return reply(400, 'Unknown payment status');
     }
 
-    // STEP 5: Prevent older notifications from overwriting newer ones.
+    // 5. Prevent older notifications overwriting newer ones.
     const incomingDate =
       paymentEvent.modifiedDate ||
       paymentEvent.createdDate;
@@ -231,7 +233,7 @@ export const handler = async (event) => {
       return reply(200, 'OK');
     }
 
-    // STEP 6: Update the order.
+    // 6. Update order status.
     const nextStatus =
       paymentEvent.status === 'success'
         ? 'paid'
@@ -268,8 +270,36 @@ export const handler = async (event) => {
       providerStatus: paymentEvent.status
     });
 
-    // PDF generation and email delivery will be a separate stage.
-    // They must only run after verified payment confirmation.
+    // 7. Generate and send PDF only after confirmed payment.
+    if (
+      paymentEvent.status === 'success' &&
+      finalStatus === 'paid' &&
+      updatedOrder.productId === 'daily_personal'
+    ) {
+      try {
+        const result = await fulfillDailyOrder(
+          updatedOrder,
+          store
+        );
+
+        console.log('[MATRIX WEBHOOK] Daily fulfillment:', {
+          reference: paymentEvent.reference,
+          result
+        });
+      } catch (error) {
+        console.error(
+          '[MATRIX WEBHOOK] PDF fulfillment failed:',
+          {
+            reference: paymentEvent.reference,
+            message: error?.message,
+            stack: error?.stack
+          }
+        );
+
+        // Ask Monobank to retry the notification.
+        return reply(500, 'PDF fulfillment failed');
+      }
+    }
 
     return reply(200, 'OK');
 
