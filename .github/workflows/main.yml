@@ -20,7 +20,10 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
-      - name: Run daily calculation tests
+      - name: Test daily energy calculation
         run: node test-daily-calculation.mjs
+
+      - name: Test all 22 BY HAN energies
+        run: node test-daily-content.mjs
