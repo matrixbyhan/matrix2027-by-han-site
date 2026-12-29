@@ -13,13 +13,9 @@ const contentPath = path.join(
   'netlify/functions/daily-content-by-energy.json'
 );
 
-const library = JSON.parse(
-  await readFile(contentPath, 'utf8')
-);
+const library = JSON.parse(await readFile(contentPath, 'utf8'));
 
 assert.equal(library.daily_content.length, 22);
-
-const item = library.daily_content[0];
 
 const order = {
   productId: 'daily_personal',
@@ -28,42 +24,52 @@ const order = {
   language: 'ru'
 };
 
-const message = {
-  displayDate: '29 декабря 2026 г.',
-  energyTitle: item.energy,
-  quote: item.quote,
-  paragraphs: item.paragraphs,
-  guideTitle: item.guideTitle,
-  recommendation: item.recommendation,
-  affirmation: item.affirmation
-};
+let firstPdf = null;
 
-const pdfBytes = await generateDailyPdf(order, message);
+for (const [index, item] of library.daily_content.entries()) {
+  const message = {
+    displayDate: '30 декабря 2026 г.',
+    energyTitle: item.energy,
+    quote: item.quote,
+    paragraphs: item.paragraphs,
+    guideTitle: item.guideTitle,
+    recommendation: item.recommendation,
+    affirmation: item.affirmation
+  };
 
-assert.ok(Buffer.isBuffer(pdfBytes));
-assert.ok(pdfBytes.length > 1000);
+  try {
+    const pdfBytes = await generateDailyPdf(order, message);
 
-const generatedPdf = await PDFDocument.load(pdfBytes);
+    assert.ok(Buffer.isBuffer(pdfBytes));
+    assert.ok(pdfBytes.length > 1000);
 
-assert.equal(generatedPdf.getPageCount(), 1);
+    const pdf = await PDFDocument.load(pdfBytes);
 
-const page = generatedPdf.getPages()[0];
-const size = page.getSize();
+    assert.equal(pdf.getPageCount(), 1);
 
-assert.ok(Math.abs(size.width - 595.276) < 1);
-assert.ok(Math.abs(size.height - 841.89) < 1);
+    const size = pdf.getPages()[0].getSize();
+
+    assert.ok(Math.abs(size.width - 595.276) < 1);
+    assert.ok(Math.abs(size.height - 841.89) < 1);
+
+    if (index === 0) {
+      firstPdf = pdfBytes;
+    }
+
+    console.log(`PASS: ${item.energy}`);
+  } catch (error) {
+    throw new Error(
+      `PDF generation failed for ${item.energy}: ${error.message}`
+    );
+  }
+}
 
 const outputDir = path.join(HERE, 'artifacts');
 await mkdir(outputDir, { recursive: true });
 
-const outputPath = path.join(
-  outputDir,
-  'daily-personal-test.pdf'
+await writeFile(
+  path.join(outputDir, 'daily-personal-test.pdf'),
+  firstPdf
 );
 
-await writeFile(outputPath, pdfBytes);
-
-console.log('PASS: package 05 PDF generated successfully.');
-console.log(`PDF size: ${pdfBytes.length} bytes.`);
-console.log('Pages: 1.');
-console.log(`Saved test PDF: ${outputPath}`);
+console.log('PASS: all 22 energies generate valid one-page PDFs.');
