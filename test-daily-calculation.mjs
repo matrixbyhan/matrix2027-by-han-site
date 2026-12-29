@@ -1,5 +1,6 @@
+
 import assert from 'node:assert/strict';
-import { calculateDailyEnergy } from './daily-calculation.mjs';
+import { calculateDailyEnergy } from './netlify/functions/daily-calculation.mjs';
 
 assert.equal(calculateDailyEnergy('1987-09-25', '2026-12-29'), 11);
 assert.equal(calculateDailyEnergy('1988-02-02', '2026-12-29'), 9);
