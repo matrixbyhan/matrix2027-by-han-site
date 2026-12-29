@@ -284,5 +284,7 @@ export async function generateDailyPdf(order, message) {
     470
   );
 
-  return Buffer.from(await pdf.save({ useObjectStreams: true }));
+  return Buffer.from(await pdf.save({
+    useObjectStreams: false
+  }));
 }
