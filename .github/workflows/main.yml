@@ -10,7 +10,8 @@ on:
       - main
 
 jobs:
-  test-daily-calculation:
+  test:
+    name: Run all project tests
     runs-on: ubuntu-latest
 
     steps:
@@ -22,8 +23,14 @@ jobs:
         with:
           node-version: 22
 
+      - name: Install dependencies
+        run: npm install
+
       - name: Test daily energy calculation
         run: node test-daily-calculation.mjs
 
       - name: Test all 22 BY HAN energies
         run: node test-daily-content.mjs
+
+      - name: Test PDF generation
+        run: node test-daily-pdf.mjs
