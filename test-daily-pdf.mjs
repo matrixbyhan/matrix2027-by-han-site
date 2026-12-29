@@ -1,12 +1,16 @@
 
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { PDFDocument } from 'pdf-lib';
 import { generateDailyPdf } from './netlify/functions/daily-pdf.mjs';
 
-const contentPath = new URL(
-  './netlify/functions/daily-content-by-energy.json',
-  import.meta.url
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+
+const contentPath = path.join(
+  HERE,
+  'netlify/functions/daily-content-by-energy.json'
 );
 
 const library = JSON.parse(
@@ -49,6 +53,17 @@ const size = page.getSize();
 assert.ok(Math.abs(size.width - 595.276) < 1);
 assert.ok(Math.abs(size.height - 841.89) < 1);
 
+const outputDir = path.join(HERE, 'artifacts');
+await mkdir(outputDir, { recursive: true });
+
+const outputPath = path.join(
+  outputDir,
+  'daily-personal-test.pdf'
+);
+
+await writeFile(outputPath, pdfBytes);
+
 console.log('PASS: package 05 PDF generated successfully.');
 console.log(`PDF size: ${pdfBytes.length} bytes.`);
 console.log('Pages: 1.');
+console.log(`Saved test PDF: ${outputPath}`);
