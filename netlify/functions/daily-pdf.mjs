@@ -7,6 +7,7 @@ import fontkit from '@pdf-lib/fontkit';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ASSETS = path.resolve(HERE, '../../assets');
+
 const TEMPLATE_PATH = path.join(ASSETS, 'daily-template.pdf');
 const FONT_PATH = path.join(ASSETS, 'DejaVuSans.ttf');
 const FONT_BOLD_PATH = path.join(ASSETS, 'DejaVuSans-Bold.ttf');
@@ -22,18 +23,18 @@ const INK = rgb(35 / 255, 30 / 255, 43 / 255);
 const PURPLE = rgb(105 / 255, 83 / 255, 133 / 255);
 const MUTED = rgb(120 / 255, 108 / 255, 135 / 255);
 
-// Области старого текста, который заменяется новым.
+// Области замены текста в оригинальном шаблоне.
 const MASKS = [
   [49, 100, 270, 160],
-  [49, 164, 250, 185],
-  [49, 187, 240, 205],
-  [49, 260, 260, 290],
+  [49, 164, 545, 185],
+  [49, 187, 545, 205],
+  [49, 260, 545, 290],
   [68, 289, 530, 337],
   [49, 344, 545, 488],
   [49, 494, 545, 566],
-  [49, 572, 390, 596],
+  [49, 572, 545, 596],
   [49, 598, 545, 670],
-  [68, 690, 530, 738],
+  [68, 690, 530, 750],
   [155, 782, 440, 804]
 ];
 
@@ -62,7 +63,9 @@ function wrapText(text, font, size, maxWidth) {
       if (line) lines.push(line);
 
       if (font.widthOfTextAtSize(word, size) > maxWidth) {
-        throw new Error('A single word is wider than the text column.');
+        throw new Error(
+          'A single word is wider than the text column.'
+        );
       }
 
       line = word;
@@ -84,80 +87,120 @@ function drawTopText(page, text, x, topBaseline, font, size, color) {
   });
 }
 
-function drawWrapped(
+// Автоматически подбирает размер шрифта,
+// чтобы текст целиком помещался в заданную область.
+function fitWrapped(
+  text,
+  font,
+  maxWidth,
+  maxHeight,
+  startSize = 12,
+  minSize = 9,
+  leadingFactor = 1.42
+) {
+  for (
+    let size = startSize;
+    size >= minSize;
+    size -= 0.2
+  ) {
+    const lines = wrapText(text, font, size, maxWidth);
+    const leading = size * leadingFactor;
+    const height = lines.length * leading;
+
+    if (height <= maxHeight) {
+      return {
+        lines,
+        size,
+        leading,
+        height
+      };
+    }
+  }
+
+  throw new Error(
+    'Text cannot fit into the approved PDF area. ' +
+    'Check the template or text length.'
+  );
+}
+
+function drawFittedBlock(
   page,
   text,
   x,
   topBaseline,
   maxWidth,
+  maxHeight,
   font,
-  size,
   color,
-  leading,
-  maxLines
+  options = {}
 ) {
-  const lines = wrapText(text, font, size, maxWidth);
+  const fitted = fitWrapped(
+    text,
+    font,
+    maxWidth,
+    maxHeight,
+    options.startSize ?? 12,
+    options.minSize ?? 9,
+    options.leadingFactor ?? 1.42
+  );
 
-  if (maxLines && lines.length > maxLines) {
-    throw new Error(
-      `Text exceeds its allocated area (${lines.length} lines; maximum ${maxLines}).`
-    );
-  }
-
-  lines.forEach((line, i) => {
+  fitted.lines.forEach((line, index) => {
     drawTopText(
       page,
       line,
       x,
-      topBaseline + i * leading,
+      topBaseline + index * fitted.leading,
       font,
-      size,
+      fitted.size,
       color
     );
   });
 
-  return topBaseline + lines.length * leading;
+  return topBaseline + fitted.height;
 }
 
-// Автоматическая подгонка центрального текста.
-// Весь авторский текст сохраняется без сокращений.
-function drawCentered(page, text, topBaseline, font, size, color, maxWidth) {
-  const originalSize = size;
-  const minSize = 8;
-  const maxLines = 3;
+// Центрированный текст с автоматическим уменьшением шрифта.
+function drawCenteredFitted(
+  page,
+  text,
+  topBaseline,
+  font,
+  startSize,
+  minSize,
+  color,
+  maxWidth,
+  maxHeight,
+  leadingFactor = 1.35
+) {
+  const fitted = fitWrapped(
+    text,
+    font,
+    maxWidth,
+    maxHeight,
+    startSize,
+    minSize,
+    leadingFactor
+  );
 
-  let fittedSize = originalSize;
-  let lines = wrapText(text, font, fittedSize, maxWidth);
-
-  // Сначала стараемся сохранить исходный двухстрочный формат.
-  while (lines.length > 2 && fittedSize > minSize) {
-    fittedSize = Math.max(minSize, fittedSize - 0.5);
-    lines = wrapText(text, font, fittedSize, maxWidth);
-  }
-
-  // Если текст всё ещё длинный, допускаем третью строку.
-  if (lines.length > maxLines) {
-    throw new Error(
-      `Centered text cannot fit into the approved layout: ${lines.length} lines at minimum font size ${minSize}.`
+  fitted.lines.forEach((line, index) => {
+    const width = font.widthOfTextAtSize(
+      line,
+      fitted.size
     );
-  }
-
-  const leading = fittedSize * 1.3;
-
-  lines.forEach((line, i) => {
-    const width = font.widthOfTextAtSize(line, fittedSize);
 
     page.drawText(line, {
       x: (PAGE_W - width) / 2,
-      y: PAGE_H - topBaseline - i * leading,
+      y: PAGE_H - topBaseline - index * fitted.leading,
       font,
-      size: fittedSize,
+      size: fitted.size,
       color
     });
   });
+
+  return topBaseline + fitted.height;
 }
 
-function requiredString(value, field, max = 500) {
+function requiredString(value, field, max = 1000) {
   const result = String(value ?? '').trim();
 
   if (!result || result.length > max) {
@@ -167,30 +210,106 @@ function requiredString(value, field, max = 500) {
   return result;
 }
 
+function validateParagraphs(paragraphs) {
+  if (!Array.isArray(paragraphs) || paragraphs.length !== 2) {
+    throw new Error(
+      'Exactly two interpretation paragraphs are required.'
+    );
+  }
+
+  return paragraphs.map((paragraph, index) =>
+    requiredString(
+      paragraph,
+      `interpretation paragraph ${index + 1}`,
+      700
+    )
+  );
+}
+
+// Подбирает единый размер шрифта для обоих абзацев,
+// сохраняя визуальную последовательность текста.
+function fitInterpretation(paragraphs, font) {
+  const maxWidth = 492;
+  const maxHeight = 207;
+  const startSize = 12.4;
+  const minSize = 9.4;
+
+  for (
+    let size = startSize;
+    size >= minSize;
+    size -= 0.2
+  ) {
+    const leading = size * 1.42;
+    const gap = size * 0.8;
+
+    const blocks = paragraphs.map(text => ({
+      lines: wrapText(text, font, size, maxWidth)
+    }));
+
+    const totalHeight =
+      blocks.reduce(
+        (sum, block) =>
+          sum + block.lines.length * leading,
+        0
+      ) + gap;
+
+    if (totalHeight <= maxHeight) {
+      return {
+        blocks,
+        size,
+        leading,
+        gap,
+        totalHeight
+      };
+    }
+  }
+
+  throw new Error(
+    'Interpretation cannot fit into the approved PDF area.'
+  );
+}
+
 export async function generateDailyPdf(order, message) {
+  // Проверка заказа.
   if (!order || order.productId !== 'daily_personal') {
     throw new Error('Only package №05 is supported.');
   }
 
   const language = order.language === 'uk' ? 'uk' : 'ru';
 
-  const name = requiredString(order.name, 'customer name', 80);
-  const birth = requiredString(order.birth, 'date of birth', 10);
+  const name = requiredString(
+    order.name,
+    'customer name',
+    80
+  );
+
+  const birth = requiredString(
+    order.birth,
+    'date of birth',
+    10
+  );
+
   const displayDate = requiredString(
     message.displayDate,
     'message date',
     60
   );
-  const energy = requiredString(message.energyTitle, 'energy title', 80);
-  const quote = requiredString(message.quote, 'author quote', 220);
 
-  const paragraphs = Array.isArray(message.paragraphs)
-    ? message.paragraphs
-    : [];
+  const energy = requiredString(
+    message.energyTitle,
+    'energy title',
+    80
+  );
 
-  if (paragraphs.length !== 2) {
-    throw new Error('Exactly two interpretation paragraphs are required.');
-  }
+  const quote = requiredString(
+    message.quote,
+    'author quote',
+    220
+  );
+
+  const paragraphs = validateParagraphs(
+    message.paragraphs
+  );
 
   const guideTitle = requiredString(
     message.guideTitle,
@@ -210,12 +329,14 @@ export async function generateDailyPdf(order, message) {
     220
   );
 
+  // Загружаем оригинальный авторский шаблон.
   const pdf = await PDFDocument.load(
     await fs.readFile(TEMPLATE_PATH)
   );
 
   pdf.registerFontkit(fontkit);
 
+  // Загружаем оригинальные шрифты.
   const [
     regularBytes,
     boldBytes,
@@ -228,30 +349,38 @@ export async function generateDailyPdf(order, message) {
     fs.readFile(SERIF_ITALIC_PATH)
   ]);
 
-  const [regular, bold, serifBold, serifItalic] =
-    await Promise.all([
-      pdf.embedFont(regularBytes, { subset: true }),
-      pdf.embedFont(boldBytes, { subset: true }),
-      pdf.embedFont(serifBoldBytes, { subset: true }),
-      pdf.embedFont(serifItalicBytes, { subset: true })
-    ]);
+  const [
+    regular,
+    bold,
+    serifBold,
+    serifItalic
+  ] = await Promise.all([
+    pdf.embedFont(regularBytes, { subset: true }),
+    pdf.embedFont(boldBytes, { subset: true }),
+    pdf.embedFont(serifBoldBytes, { subset: true }),
+    pdf.embedFont(serifItalicBytes, { subset: true })
+  ]);
 
   const page = pdf.getPages()[0];
+
   const { width, height } = page.getSize();
 
   if (
     Math.abs(width - PAGE_W) > 1 ||
     Math.abs(height - PAGE_H) > 1
   ) {
-    throw new Error('The approved template page size has changed.');
+    throw new Error(
+      'The approved template page size has changed.'
+    );
   }
 
-  // Закрываем старые надписи, не затрагивая фотографию и декор.
+  // Удаляем старые надписи.
+  // Декоративные элементы и фотография сохраняются.
   for (const rect of MASKS) {
     topRect(page, ...rect);
   }
 
-  // Заголовок на языке заказа.
+  // Заголовок.
   const heading = language === 'uk'
     ? ['ПОСЛАННЯ', 'ДНЯ']
     : ['ПОСЛАНИЕ', 'ДНЯ'];
@@ -276,78 +405,105 @@ export async function generateDailyPdf(order, message) {
     INK
   );
 
-  // Данные клиента.
-  drawTopText(
+  // Имя и дата рождения.
+  drawFittedBlock(
     page,
     `${name} · ${birth}`,
     51.4,
     181.9,
+    492,
+    19,
     regular,
-    13,
-    PURPLE
+    PURPLE,
+    {
+      startSize: 13,
+      minSize: 10,
+      leadingFactor: 1.2
+    }
   );
 
-  drawTopText(
+  // Дата послания.
+  drawFittedBlock(
     page,
     displayDate,
     51.4,
     202,
+    492,
+    17,
     regular,
-    11.5,
-    MUTED
+    MUTED,
+    {
+      startSize: 11.5,
+      minSize: 9,
+      leadingFactor: 1.2
+    }
   );
 
-  // Энергия и авторская цитата.
-  drawTopText(
+  // Название энергии.
+  drawFittedBlock(
     page,
     energy,
     51.4,
     286.4,
+    492,
+    26,
     serifBold,
-    21,
-    INK
+    INK,
+    {
+      startSize: 21,
+      minSize: 14,
+      leadingFactor: 1.15
+    }
   );
 
-  drawCentered(
+  // Авторская цитата.
+  drawCenteredFitted(
     page,
     quote,
     310,
     serifItalic,
     14.5,
+    10,
     GOLD,
-    470
+    470,
+    43,
+    1.3
   );
 
-  // Два абзаца толкования.
-  let bodyTop = 364;
+  // Основное толкование.
+  // Оба абзаца подгоняются одновременно.
+  const interpretation = fitInterpretation(
+    paragraphs,
+    regular
+  );
 
-  for (const paragraph of paragraphs) {
-    bodyTop = drawWrapped(
-      page,
-      requiredString(
-        paragraph,
-        'interpretation paragraph',
-        700
-      ),
-      51.4,
-      bodyTop,
-      492,
-      regular,
-      14.2,
-      INK,
-      20,
-      5
-    );
+  let bodyTop = 360;
 
-    bodyTop += 12;
+  for (const block of interpretation.blocks) {
+    block.lines.forEach((line, index) => {
+      drawTopText(
+        page,
+        line,
+        51.4,
+        bodyTop + index * interpretation.leading,
+        regular,
+        interpretation.size,
+        INK
+      );
+    });
+
+    bodyTop +=
+      block.lines.length * interpretation.leading +
+      interpretation.gap;
   }
 
   if (bodyTop > 570) {
     throw new Error(
-      'Interpretation overlaps the recommendation section.'
+      'Interpretation exceeds its allocated area.'
     );
   }
 
+  // Заголовок рекомендации.
   drawTopText(
     page,
     guideTitle,
@@ -358,52 +514,63 @@ export async function generateDailyPdf(order, message) {
     PURPLE
   );
 
-  const guideEnd = drawWrapped(
+  // Рекомендация.
+  // Размер шрифта уменьшается при необходимости.
+  const guideEnd = drawFittedBlock(
     page,
     guide,
     51.4,
     618,
     492,
+    60,
     regular,
-    14,
     INK,
-    20,
-    3
+    {
+      startSize: 12,
+      minSize: 9,
+      leadingFactor: 1.35
+    }
   );
 
-  if (guideEnd > 678) {
+  if (guideEnd > 680) {
     throw new Error(
-      'Recommendation overlaps the affirmation area.'
+      'Recommendation exceeds its allocated area.'
     );
   }
 
   // Аффирмация.
-  drawCentered(
+  drawCenteredFitted(
     page,
     affirmation,
-    710,
+    708,
     serifItalic,
     14.5,
+    10,
     INK,
-    470
+    470,
+    42,
+    1.25
   );
 
-  // Нижняя подпись BY HAN на языке заказа.
+  // Нижняя авторская подпись.
   const deckSignature = language === 'uk'
     ? 'MATRIX 2027 by HAN · BY HAN · КОЛОДА НОВОЇ ЕРИ'
     : 'MATRIX 2027 by HAN · BY HAN · КОЛОДА НОВОЙ ЭРЫ';
 
-  drawCentered(
+  drawCenteredFitted(
     page,
     deckSignature,
     798,
     regular,
     8.2,
+    7,
     MUTED,
-    470
+    470,
+    15,
+    1.2
   );
 
-  // Без object streams для лучшей совместимости с Preview на Mac.
+  // Сохраняем совместимость с Preview на Mac.
   return Buffer.from(
     await pdf.save({
       useObjectStreams: false
