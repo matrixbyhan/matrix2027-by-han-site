@@ -22,6 +22,8 @@ const GOLD = rgb(185 / 255, 149 / 255, 80 / 255);
 const INK = rgb(35 / 255, 30 / 255, 43 / 255);
 const PURPLE = rgb(105 / 255, 83 / 255, 133 / 255);
 const MUTED = rgb(120 / 255, 108 / 255, 135 / 255);
+// Exact fill color of the original affirmation panel in daily-template.pdf.
+const PANEL_BG = rgb(233 / 255, 225 / 255, 244 / 255);
 
 // Области замены текста в оригинальном шаблоне.
 const MASKS = [
@@ -35,8 +37,6 @@ const MASKS = [
   [49, 494, 545, 566],
   [49, 572, 545, 596],
   [49, 598, 545, 670],
-  // Narrow cleanup of the original affirmation text; keep the panel frame intact.
-  [92, 700, 510, 727],
   // Remove the original footer lettering only.
   [155, 782, 440, 804]
 ];
@@ -382,6 +382,17 @@ export async function generateDailyPdf(order, message) {
   for (const rect of MASKS) {
     topRect(page, ...rect);
   }
+
+  // Clear the complete original affirmation text inside the panel,
+  // using the panel's own fill color so no pale strip is visible.
+  page.drawRectangle({
+    x: 52,
+    y: PAGE_H - 740,
+    width: 490,
+    height: 54,
+    color: PANEL_BG,
+    borderWidth: 0
+  });
 
   // Заголовок.
   const heading = language === 'uk'
