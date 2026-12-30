@@ -437,16 +437,65 @@ setLang('uk');
  const params=new URLSearchParams(window.location.search);
  if(params.get('payment')!=='return') return;
  const reference=params.get('reference');
- const box=$('result'); box.style.display='block';
- box.textContent=currentLang==='uk'?'Повернення з Monobank. Перевіряємо статус платежу…':'Возврат с Monobank. Проверяем статус платежа…';
- try{
-  const response=await fetch('/.netlify/functions/payment-status?reference='+encodeURIComponent(reference||''),{cache:'no-store'});
-  const data=await response.json();
-  if(!response.ok) throw new Error(data.error||'Status unavailable');
-  if(data.status==='paid') box.textContent=currentLang==='uk'?'Оплату підтверджено. Замовлення прийнято. Персональний PDF буде надіслано на email після підготовки.':'Оплата подтверждена. Заказ принят. Персональный PDF будет отправлен на email после подготовки.';
-  else if(data.status==='pending'||data.status==='created'||data.status==='processing') box.textContent=currentLang==='uk'?'Платіж ще підтверджується Monobank. Не сплачуй повторно — ми перевіримо статус і надішлемо лист після підтвердження.':'Платёж ещё подтверждается Monobank. Не оплачивай повторно — мы проверим статус и отправим письмо после подтверждения.';
-  else box.textContent=currentLang==='uk'?'Статус платежу: '+data.status+'. Якщо кошти списані, напиши нам на matrix2027han@gmail.com.':'Статус платежа: '+data.status+'. Если деньги списаны, напиши нам на matrix2027han@gmail.com.';
- }catch(error){box.textContent=currentLang==='uk'?'Повернення після оплати отримано. Статус ще перевіряється; якщо кошти списані, не повторюй оплату.':'Возврат после оплаты получен. Статус ещё проверяется; если деньги списаны, не повторяй оплату.';}
+ const box=$('result');
+ box.style.display='block';
+ const uk=currentLang==='uk';
+ if(!reference){
+  box.textContent=uk?'Не вдалося знайти номер замовлення. Якщо кошти списані, напиши нам на matrix2027han@gmail.com.':'Не удалось найти номер заказа. Если деньги списаны, напиши нам на matrix2027han@gmail.com.';
+  return;
+ }
+ const endpoint='/.netlify/functions/payment-status?reference='+encodeURIComponent(reference);
+ const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+ let lastData=null;
+ let lastError=null;
+ for(let attempt=0;attempt<10;attempt++){
+  box.textContent=uk
+   ?'Повернення з Monobank. Перевіряємо статус платежу… Не сплачуй повторно.'
+   :'Возврат с Monobank. Проверяем статус платежа… Не оплачивай повторно.';
+  try{
+   const response=await fetch(endpoint,{cache:'no-store'});
+   const data=await response.json();
+   if(!response.ok) throw new Error(data.error||'Status unavailable');
+   lastData=data;
+   lastError=null;
+   if(data.status==='paid'){
+    if(data.fulfillmentStatus==='sent'){
+     box.textContent=uk
+      ?'Оплату підтверджено. Твоє персональне послання надіслано на email.'
+      :'Оплата подтверждена. Твоё персональное послание отправлено на email.';
+    }else{
+     box.textContent=uk
+      ?'Оплату підтверджено. Замовлення прийнято, персональне послання готується. Воно надійде на email. Не сплачуй повторно.'
+      :'Оплата подтверждена. Заказ принят, персональное послание готовится. Оно поступит на email. Не оплачивай повторно.';
+    }
+    if(data.fulfillmentStatus==='sent') return;
+   }else if(['failure','reversed','invoice_error'].includes(data.status)){
+    box.textContent=uk
+     ?'Статус платежу: '+data.status+'. Якщо кошти списані, напиши нам на matrix2027han@gmail.com.'
+     :'Статус платежа: '+data.status+'. Если деньги списаны, напиши нам на matrix2027han@gmail.com.';
+    return;
+   }else{
+    box.textContent=uk
+     ?'Платіж ще підтверджується Monobank. Не сплачуй повторно — ми автоматично перевіряємо статус.'
+     :'Платёж ещё подтверждается Monobank. Не оплачивай повторно — мы автоматически проверяем статус.';
+   }
+  }catch(error){
+   lastError=error;
+   box.textContent=uk
+    ?'Статус платежу ще перевіряється. Не повторюй оплату; якщо кошти списані, зачекай на підтвердження.'
+    :'Статус платежа ещё проверяется. Не повторяй оплату; если деньги списаны, дождись подтверждения.';
+  }
+  if(attempt<9) await sleep(3000);
+ }
+ if(lastData&&lastData.status==='paid'){
+  box.textContent=uk
+   ?'Оплату підтверджено. Персональне послання готується або вже передане на email. Якщо лист не надійде, напиши нам на matrix2027han@gmail.com.'
+   :'Оплата подтверждена. Персональное послание готовится или уже передано на email. Если письмо не придёт, напиши нам на matrix2027han@gmail.com.';
+ }else if(lastError){
+  box.textContent=uk
+   ?'Ми поки не змогли отримати підтвердження статусу. Не сплачуй повторно. Якщо кошти списані, напиши нам на matrix2027han@gmail.com.'
+   :'Пока не удалось получить подтверждение статуса. Не оплачивай повторно. Если деньги списаны, напиши нам на matrix2027han@gmail.com.';
+ }
 })();
 $('stickyProduct').textContent='Оберіть пакет вище';$('stickyPrice').textContent='— грн';
 </script></body></html>
