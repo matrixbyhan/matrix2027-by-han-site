@@ -34,7 +34,11 @@ const MASKS = [
   [49, 344, 545, 488],
   [49, 494, 545, 566],
   [49, 572, 545, 596],
-  [49, 598, 545, 670]
+  [49, 598, 545, 670],
+  // Narrow cleanup of the original affirmation text; keep the panel frame intact.
+  [92, 700, 510, 727],
+  // Remove the original footer lettering only.
+  [155, 782, 440, 804]
 ];
 
 function topRect(page, x1, top1, x2, top2) {
