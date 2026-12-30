@@ -32,7 +32,7 @@ async function getContent(energy) {
     throw new Error('BY HAN content library must contain exactly 22 energies');
   }
 
-  return list[energy === 22 ? 0 : energy - 1];
+  return list[energy === 22 ? 0 : energy];
 }
 
 export async function fulfillDailyOrder(order, store) {
