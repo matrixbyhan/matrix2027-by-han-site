@@ -24,17 +24,17 @@ const MUTED = rgb(120 / 255, 108 / 255, 135 / 255);
 
 // Области старого текста, который заменяется новым.
 const MASKS = [
-  [49, 100, 270, 160], // Заголовок
-  [49, 164, 250, 185], // Имя и дата рождения
-  [49, 187, 240, 205], // Дата послания
-  [49, 260, 260, 290], // Название энергии
-  [68, 289, 530, 337], // Цитата
-  [49, 344, 545, 488], // Основной текст
-  [49, 494, 545, 566], // Продолжение текста
-  [49, 572, 390, 596], // Заголовок рекомендации
-  [49, 598, 545, 670], // Рекомендация
-  [68, 690, 530, 738], // Аффирмация
-  [155, 782, 440, 804] // Нижняя подпись
+  [49, 100, 270, 160],
+  [49, 164, 250, 185],
+  [49, 187, 240, 205],
+  [49, 260, 260, 290],
+  [68, 289, 530, 337],
+  [49, 344, 545, 488],
+  [49, 494, 545, 566],
+  [49, 572, 390, 596],
+  [49, 598, 545, 670],
+  [68, 690, 530, 738],
+  [155, 782, 440, 804]
 ];
 
 function topRect(page, x1, top1, x2, top2) {
@@ -70,6 +70,7 @@ function wrapText(text, font, size, maxWidth) {
   }
 
   if (line) lines.push(line);
+
   return lines;
 }
 
@@ -104,27 +105,53 @@ function drawWrapped(
   }
 
   lines.forEach((line, i) => {
-    drawTopText(page, line, x, topBaseline + i * leading, font, size, color);
+    drawTopText(
+      page,
+      line,
+      x,
+      topBaseline + i * leading,
+      font,
+      size,
+      color
+    );
   });
 
   return topBaseline + lines.length * leading;
 }
 
+// Автоматическая подгонка центрального текста.
+// Весь авторский текст сохраняется без сокращений.
 function drawCentered(page, text, topBaseline, font, size, color, maxWidth) {
-  const lines = wrapText(text, font, size, maxWidth);
+  const originalSize = size;
+  const minSize = 8;
+  const maxLines = 3;
 
-  if (lines.length > 2) {
-    throw new Error('Centered text is too long for the approved layout.');
+  let fittedSize = originalSize;
+  let lines = wrapText(text, font, fittedSize, maxWidth);
+
+  // Сначала стараемся сохранить исходный двухстрочный формат.
+  while (lines.length > 2 && fittedSize > minSize) {
+    fittedSize = Math.max(minSize, fittedSize - 0.5);
+    lines = wrapText(text, font, fittedSize, maxWidth);
   }
 
+  // Если текст всё ещё длинный, допускаем третью строку.
+  if (lines.length > maxLines) {
+    throw new Error(
+      `Centered text cannot fit into the approved layout: ${lines.length} lines at minimum font size ${minSize}.`
+    );
+  }
+
+  const leading = fittedSize * 1.3;
+
   lines.forEach((line, i) => {
-    const width = font.widthOfTextAtSize(line, size);
+    const width = font.widthOfTextAtSize(line, fittedSize);
 
     page.drawText(line, {
       x: (PAGE_W - width) / 2,
-      y: PAGE_H - topBaseline - i * 19,
+      y: PAGE_H - topBaseline - i * leading,
       font,
-      size,
+      size: fittedSize,
       color
     });
   });
@@ -149,7 +176,11 @@ export async function generateDailyPdf(order, message) {
 
   const name = requiredString(order.name, 'customer name', 80);
   const birth = requiredString(order.birth, 'date of birth', 10);
-  const displayDate = requiredString(message.displayDate, 'message date', 60);
+  const displayDate = requiredString(
+    message.displayDate,
+    'message date',
+    60
+  );
   const energy = requiredString(message.energyTitle, 'energy title', 80);
   const quote = requiredString(message.quote, 'author quote', 220);
 
@@ -167,10 +198,22 @@ export async function generateDailyPdf(order, message) {
     80
   );
 
-  const guide = requiredString(message.recommendation, 'recommendation', 500);
-  const affirmation = requiredString(message.affirmation, 'affirmation', 220);
+  const guide = requiredString(
+    message.recommendation,
+    'recommendation',
+    500
+  );
 
-  const pdf = await PDFDocument.load(await fs.readFile(TEMPLATE_PATH));
+  const affirmation = requiredString(
+    message.affirmation,
+    'affirmation',
+    220
+  );
+
+  const pdf = await PDFDocument.load(
+    await fs.readFile(TEMPLATE_PATH)
+  );
+
   pdf.registerFontkit(fontkit);
 
   const [
@@ -185,12 +228,13 @@ export async function generateDailyPdf(order, message) {
     fs.readFile(SERIF_ITALIC_PATH)
   ]);
 
-  const [regular, bold, serifBold, serifItalic] = await Promise.all([
-    pdf.embedFont(regularBytes, { subset: true }),
-    pdf.embedFont(boldBytes, { subset: true }),
-    pdf.embedFont(serifBoldBytes, { subset: true }),
-    pdf.embedFont(serifItalicBytes, { subset: true })
-  ]);
+  const [regular, bold, serifBold, serifItalic] =
+    await Promise.all([
+      pdf.embedFont(regularBytes, { subset: true }),
+      pdf.embedFont(boldBytes, { subset: true }),
+      pdf.embedFont(serifBoldBytes, { subset: true }),
+      pdf.embedFont(serifItalicBytes, { subset: true })
+    ]);
 
   const page = pdf.getPages()[0];
   const { width, height } = page.getSize();
@@ -212,8 +256,25 @@ export async function generateDailyPdf(order, message) {
     ? ['ПОСЛАННЯ', 'ДНЯ']
     : ['ПОСЛАНИЕ', 'ДНЯ'];
 
-  drawTopText(page, heading[0], 51.4, 127, serifBold, 27, INK);
-  drawTopText(page, heading[1], 51.4, 155, serifBold, 27, INK);
+  drawTopText(
+    page,
+    heading[0],
+    51.4,
+    127,
+    serifBold,
+    27,
+    INK
+  );
+
+  drawTopText(
+    page,
+    heading[1],
+    51.4,
+    155,
+    serifBold,
+    27,
+    INK
+  );
 
   // Данные клиента.
   drawTopText(
@@ -237,7 +298,15 @@ export async function generateDailyPdf(order, message) {
   );
 
   // Энергия и авторская цитата.
-  drawTopText(page, energy, 51.4, 286.4, serifBold, 21, INK);
+  drawTopText(
+    page,
+    energy,
+    51.4,
+    286.4,
+    serifBold,
+    21,
+    INK
+  );
 
   drawCentered(
     page,
@@ -255,7 +324,11 @@ export async function generateDailyPdf(order, message) {
   for (const paragraph of paragraphs) {
     bodyTop = drawWrapped(
       page,
-      requiredString(paragraph, 'interpretation paragraph', 700),
+      requiredString(
+        paragraph,
+        'interpretation paragraph',
+        700
+      ),
       51.4,
       bodyTop,
       492,
@@ -270,10 +343,20 @@ export async function generateDailyPdf(order, message) {
   }
 
   if (bodyTop > 570) {
-    throw new Error('Interpretation overlaps the recommendation section.');
+    throw new Error(
+      'Interpretation overlaps the recommendation section.'
+    );
   }
 
-  drawTopText(page, guideTitle, 51.4, 592, bold, 14, PURPLE);
+  drawTopText(
+    page,
+    guideTitle,
+    51.4,
+    592,
+    bold,
+    14,
+    PURPLE
+  );
 
   const guideEnd = drawWrapped(
     page,
@@ -289,9 +372,12 @@ export async function generateDailyPdf(order, message) {
   );
 
   if (guideEnd > 678) {
-    throw new Error('Recommendation overlaps the affirmation area.');
+    throw new Error(
+      'Recommendation overlaps the affirmation area.'
+    );
   }
 
+  // Аффирмация.
   drawCentered(
     page,
     affirmation,
@@ -318,7 +404,9 @@ export async function generateDailyPdf(order, message) {
   );
 
   // Без object streams для лучшей совместимости с Preview на Mac.
-  return Buffer.from(await pdf.save({
-    useObjectStreams: false
-  }));
+  return Buffer.from(
+    await pdf.save({
+      useObjectStreams: false
+    })
+  );
 }
